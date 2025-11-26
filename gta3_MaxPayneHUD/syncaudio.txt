@@ -1,0 +1,98 @@
+#pragma once
+#include "Windows.h"
+#include <iostream>
+#include <vector>
+#include "Utils.hpp"
+#include "lib\bass.h"
+#pragma comment(lib, "bass.lib")
+
+
+#define LOG_AUIDIO_LOGIC
+#define SYNC_PLAY_AUDIO
+
+std::string gsCurrDir = ""; // a\b\ 
+std::vector<std::string> gvAudioPaths; // ~3sec
+
+HSAMPLE gStream = 0; // текущий поток
+bool gStreamNeed = false; // play/pause true, release false
+
+
+std::vector<std::string> LoadAllOggFilesFromFolder(std::string folderPath)
+{
+    if (folderPath.back() != '\\' && folderPath.back() != '/') { folderPath += "\\"; }
+
+    std::vector<std::string> oggFiles; // Создаем вектор для хранения путей к .ogg файлам
+    WIN32_FIND_DATA findFileData;
+    HANDLE hFind = FindFirstFile((folderPath + "*.ogg").c_str(), &findFileData);
+
+    if (hFind != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            std::string filePath = folderPath + findFileData.cFileName;
+            oggFiles.push_back(filePath);
+            //std::cout << "ScanFile: " << filePath << "\n";
+        } while (FindNextFile(hFind, &findFileData) != 0);
+
+        FindClose(hFind);
+    }
+
+    return oggFiles;
+}
+
+// Функция для остановки текущего потока и освобождения ресурсов
+void StopCurrentStream()
+{
+    if (gStream != 0)
+    {
+        BASS_ChannelStop(gStream); // Остановка воспроизведения
+        BASS_SampleFree(gStream);  // Освобождение ресурсов
+        gStream = 0; // Сброс текущего потока
+    }
+}
+
+void Play(std::string sPath, int percent_vol = 20)
+{
+#ifdef LOG_AUIDIO_LOGIC
+    std::cout << "Play(sPath) File Exists?: " << FileExists(sPath) << "\n";
+#endif
+    if (!FileExists(sPath)) { std::cout << "!Play file" << "\n"; return; }
+
+    StopCurrentStream(); // Остановка текущего потока перед воспроизведением нового
+
+    // playing
+    const char* gameRelativePath = plugin::paths::GetGameDirRelativePathA((char*)(sPath.c_str()));
+    gStream = BASS_StreamCreateFile(FALSE, gameRelativePath, 0, 0, BASS_STREAM_PRESCAN); // Создание нового потока
+    if (gStream == 0) { return; } // error
+    BASS_ChannelSetAttribute(gStream, BASS_ATTRIB_VOL, (float)((percent_vol % 101) / 100.0f)); // volume (vol 0-100)
+    BASS_ChannelPlay(gStream, FALSE); // Запуск воспроизведения
+    // TODO List play with can removable?
+
+    BASS_ChannelRemoveFX(gStream, -1); // Очистка эффектов
+}
+
+bool Init_SoundSystem(std::string sSoundDir = "")
+{
+    if ((BASS_GetDevice() == -1) && (BASS_Init(-1, 44100, 0, 0, NULL) == FALSE)) { return false; }
+    //if (BASS_Init(-1, 44100, 0, 0, NULL) == FALSE) { return false; }
+    if (sSoundDir != "")
+    {
+        gvAudioPaths = LoadAllOggFilesFromFolder(sSoundDir);
+#ifdef LOG_AUIDIO_LOGIC
+        std::cout << "gvAudioPaths.size(): " << gvAudioPaths.size() << "\n";
+#endif
+    }
+    else
+    {
+#ifdef LOG_AUIDIO_LOGIC
+        std::cout << "Init_SoundSystem() OK INIT" << "\n";
+#endif
+    }
+    return true;
+}
+
+void FreeSoundSystem() // dont work suka
+{
+    StopCurrentStream(); // Остановка и освобождение текущего потока
+    BASS_Free(); // Освобождение всех ресурсов библиотеки BASS
+}
